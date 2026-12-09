@@ -1,0 +1,40 @@
+# Veilleur K-BIR
+
+Toutes les 5 minutes, depuis GitHub Actions (donc **hors de Google Cloud**), vérifie que les
+services tiennent debout et prévient sur le téléphone en cas de panne :
+
+- **ntfy** : notification urgente sur un sujet dédié aux pannes ;
+- **WhatsApp** : message dans la conversation « Moi (alertes) », envoyé par K-Chat.
+
+Une alerte par panne, un rappel toutes les 3 h tant qu'elle dure, un message quand c'est rétabli,
+et un « toujours en service » le lundi matin.
+
+## Ce qui est surveillé
+
+La liste vit dans le secret `VEILLEUR_CONFIG` (jamais dans ce dépôt public) :
+
+| Type | Vérification |
+|---|---|
+| `facturation` | compte de facturation Google ouvert (API Cloud Billing, compte de service en lecture seule, sans clé : fédération d'identité GitHub → GCP) |
+| `http` | sites et fonctions : code HTTP dans la plage `ok` (`<400` par défaut, `<500` pour une API qui répond 401/405 à vide) |
+| `supabase` | la passerelle du projet répond |
+| `kchat` | sessions WhatsApp connectées et worker qui bat (`whatsai.veilleur_etat`) |
+
+## Secrets
+
+| Secret | Contenu |
+|---|---|
+| `VEILLEUR_CONFIG` | la liste ci-dessus (JSON) |
+| `NTFY_TOPIC` | sujet ntfy des pannes |
+| `KCHAT_SECRET` | secret des fonctions `whatsai.veilleur_alerte` / `veilleur_etat` (la base n'en garde que l'empreinte) |
+
+Copie locale de la configuration : `~/.config/kbir-veilleur/` (hors dépôt).
+Mettre à jour la liste : modifier `config.json` dans ce dossier, puis
+`gh secret set VEILLEUR_CONFIG -R microsaasait/kbir-veilleur < ~/.config/kbir-veilleur/config.json`.
+
+## À la main
+
+- Test des deux canaux : Actions → veilleur → Run workflow → mode `test`.
+- En local : `VEILLEUR_CONFIG="$(cat ~/.config/kbir-veilleur/config.json)" NTFY_TOPIC=… KCHAT_SECRET=… python3 veilleur.py tour`.
+
+Le journal public n'affiche que des compteurs.

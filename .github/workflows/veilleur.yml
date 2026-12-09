@@ -1,0 +1,70 @@
+name: veilleur
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"      # le passage de surveillance
+    - cron: "0 8 * * 1"        # lundi 9h (heure de Rotterdam en hiver) : « je suis toujours là »
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "tour | test | hebdo"
+        default: tour
+
+permissions:
+  contents: read
+  id-token: write      # connexion à Google Cloud sans clé (fédération d'identité)
+  actions: write       # garde le planning actif malgré la règle des 60 jours d'inactivité
+
+concurrency:
+  group: veilleur
+  cancel-in-progress: false
+
+jobs:
+  veiller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Connexion Google Cloud (lecture de la facturation)
+        id: gcp
+        continue-on-error: true      # si Google ne répond pas, le reste est vérifié quand même
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/425038971501/locations/global/workloadIdentityPools/github/providers/veilleur
+          service_account: veilleur@k-bir-tools.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Reprendre l'état du passage précédent
+        uses: actions/cache/restore@v4
+        with:
+          path: .etat
+          key: veilleur-etat-${{ github.run_id }}
+          restore-keys: veilleur-etat-
+
+      - name: Vérifier
+        env:
+          VEILLEUR_CONFIG: ${{ secrets.VEILLEUR_CONFIG }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          KCHAT_SECRET: ${{ secrets.KCHAT_SECRET }}
+          GCP_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event.schedule }}" = "0 8 * * 1" ]; then MODE=hebdo; else MODE=tour; fi
+          fi
+          python3 veilleur.py "$MODE"
+
+      - name: Garder l'état pour le prochain passage
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .etat
+          key: veilleur-etat-${{ github.run_id }}
+
+      - name: Garder le planning actif
+        if: github.event.schedule == '0 8 * * 1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/veilleur.yml/enable"

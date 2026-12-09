@@ -1,0 +1,4 @@
+.etat/
+__pycache__/
+*.json
+.env*
