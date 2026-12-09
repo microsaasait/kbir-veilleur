@@ -18,12 +18,14 @@ jamais un nom de client, une URL ou un secret.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -36,19 +38,35 @@ PARIS = ZoneInfo("Europe/Amsterdam")
 
 
 # ------------------------------------------------------------------------------------------ outils
-def requete(url, methode="GET", corps=None, entetes=None, delai=25):
-    """Renvoie (code HTTP, texte). Code 0 = pas de réponse (DNS, délai, connexion refusée)."""
+def _texte(flux, limite):
+    """Lit au plus `limite` octets ; décompresse si le serveur a répondu en gzip."""
+    brut = flux.read(limite)
+    if (flux.headers.get("Content-Encoding") or "").lower() == "gzip":
+        try:
+            brut = gzip.decompress(brut)
+        except Exception:  # noqa: BLE001 - lecture tronquée : on garde ce qui est lisible
+            brut = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(brut)
+    return brut.decode("utf-8", "replace")
+
+
+def requete(url, methode="GET", corps=None, entetes=None, delai=25, lire=True):
+    """Renvoie (code HTTP, texte). Code 0 = pas de réponse (DNS, délai, connexion refusée).
+
+    Pages demandées compressées, et `lire=False` coupe la connexion dès le code reçu : une
+    vérification de site ne télécharge presque rien (pas d'images, pas de page entière).
+    """
     donnees = corps.encode() if isinstance(corps, str) else corps
     req = urllib.request.Request(url, data=donnees, method=methode)
     req.add_header("User-Agent", UA)
+    req.add_header("Accept-Encoding", "gzip")
     for k, v in (entetes or {}).items():
         req.add_header(k, v)
     try:
         with urllib.request.urlopen(req, timeout=delai) as r:
-            return r.status, r.read(200_000).decode("utf-8", "replace")
+            return r.status, (_texte(r, 200_000) if lire else "")
     except urllib.error.HTTPError as e:
         try:
-            texte = e.read(20_000).decode("utf-8", "replace")
+            texte = _texte(e, 20_000)
         except Exception:
             texte = ""
         return e.code, texte
@@ -83,7 +101,7 @@ def duree(s):
 # ------------------------------------------------------------------------------------- vérifications
 def verifier_http(c):
     code, texte = requete(c["url"], c.get("methode", "GET"), c.get("corps"),
-                          {"Content-Type": "application/json"} if c.get("corps") else None)
+                          {"Content-Type": "application/json"} if c.get("corps") else None, lire=False)
     if code_accepte(code, c.get("ok")):
         return None
     if code == 0:
@@ -94,7 +112,7 @@ def verifier_http(c):
 
 
 def verifier_supabase(c):
-    code, _ = requete(f"https://{c['ref']}.supabase.co/auth/v1/health")
+    code, _ = requete(f"https://{c['ref']}.supabase.co/auth/v1/health", lire=False)
     if code in (200, 401):
         return None
     return "ne répond plus (projet en pause ou facturation ?)" if code == 0 else f"erreur {code}"
