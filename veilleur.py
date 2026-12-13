@@ -273,6 +273,12 @@ def main():
 
     etat = lire_etat()
     connues = etat.setdefault("pannes", {})
+    # Un service retiré de la liste est oublié en silence (pas de faux « Rétabli »).
+    suivis = ({f"http:{c['url']}:{c.get('methode', 'GET')}" for c in cfg.get("http", [])}
+              | {f"supabase:{c['ref']}" for c in cfg.get("supabase", [])}
+              | {f"billing:{cid}" for cid in cfg.get("facturation", {})})
+    for k in [k for k in connues if k.split(":", 1)[0] in ("http", "supabase", "billing") and k not in suivis]:
+        connues.pop(k)
 
     nouvelles = {k: v for k, v in pannes.items() if k not in connues}
     retablies = {k: v for k, v in connues.items() if k not in pannes}
