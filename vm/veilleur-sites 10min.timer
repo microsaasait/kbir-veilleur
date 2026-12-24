@@ -1,0 +1,10 @@
+[Unit]
+Description=Veilleur K-BIR : sites 10min toutes les 
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=
+Unit=veilleur@sites 10min.service
+
+[Install]
+WantedBy=timers.target

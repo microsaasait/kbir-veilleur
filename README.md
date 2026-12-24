@@ -20,6 +20,14 @@ La liste vit dans le secret `VEILLEUR_CONFIG` (jamais dans ce dépôt public) :
 | `supabase` | la passerelle du projet répond |
 | `kchat` | sessions WhatsApp connectées et worker qui bat (`whatsai.veilleur_etat`) |
 
+## Deux veilleurs
+
+GitHub ne lance un cron « toutes les 5 min » que toutes les 3 à 5 h (constaté le 24/12/2026). Le même
+`veilleur.py` tourne donc aussi sur la VM `kchat-worker` : bases et K-Chat toutes les 2 min, sites toutes
+les 10 min. GitHub reste le filet hors de Google et le seul à lire la facturation. Une panne peut donc
+être signalée deux fois. Installer ou mettre à jour (après tout changement de `config.json`) :
+`./vm/installer.sh`
+
 ## Secrets
 
 | Secret | Contenu |

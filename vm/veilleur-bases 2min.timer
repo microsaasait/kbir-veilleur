@@ -1,0 +1,10 @@
+[Unit]
+Description=Veilleur K-BIR : bases 2min toutes les 
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=
+Unit=veilleur@bases 2min.service
+
+[Install]
+WantedBy=timers.target

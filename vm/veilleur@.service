@@ -1,0 +1,11 @@
+[Unit]
+Description=Veilleur K-BIR (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/kbir-veilleur/%i.env
+ExecStart=/usr/bin/python3 /opt/kbir-veilleur/veilleur.py tour
+TimeoutStartSec=480
+MemoryMax=120M
+Nice=10

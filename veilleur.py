@@ -141,6 +141,10 @@ def verifier_kchat(kc):
                           json.dumps({"p_secret": os.environ.get("KCHAT_SECRET", "")}),
                           {"apikey": kc["anon"], "Content-Type": "application/json",
                            "Content-Profile": "whatsai"})
+    if code == 0 or code >= 500:
+        # La passerelle Supabase peut répondre alors que Postgres est figé (24/12/2026) : seule une
+        # vraie lecture en base, comme celle-ci, prouve qu'elle est vivante.
+        return {"kchat:base": (kc.get("base", "Base de données K-Chat"), f"ne répond plus (erreur {code})")}
     if code != 200:
         return {"kchat:lecture": ("K-Chat", f"état illisible (erreur {code})")}
     pannes = {}
@@ -211,9 +215,13 @@ def conseil(pannes_ids):
         return ("👉 Cause probable : un compte de facturation Google est fermé. "
                 "Régler le paiement puis « Réactiver » sur console.cloud.google.com/billing.",
                 "https://console.cloud.google.com/billing")
+    if "kchat:base" in pannes_ids:
+        return ("👉 Redémarrer la base : Supabase → Settings → General → Restart project. "
+                "NE PAS relancer ni redéployer le worker K-Chat tant que la base est en panne.",
+                "https://supabase.com/dashboard/projects")
     if any(i.startswith("kchat:") for i in pannes_ids):
-        return ("👉 K-Chat : vérifier la VM kchat-worker (projet k-bir-website) ou relancer "
-                "./scripts/deploy-gcp.sh dans whatsai.", None)
+        return ("👉 K-Chat : la base répond, regarder le worker "
+                "(./scripts/deploy-gcp.sh --logs dans whatsai) avant de le relancer.", None)
     return ("", None)
 
 
