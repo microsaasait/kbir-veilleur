@@ -21,6 +21,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -31,6 +32,12 @@ from zoneinfo import ZoneInfo
 
 ETAT_FICHIER = os.environ.get("VEILLEUR_ETAT", ".etat/etat.json")
 RAPPEL_S = 3 * 3600          # rappel tant qu'une panne dure
+# Mode rafale (veilleur de la VM, bases et K-Chat) : demandé par Adam le 24/12/2026.
+RAFALE = os.environ.get("VEILLEUR_RAFALE") == "1"
+RAFALE_DEBUT_S = 30 * 60     # à chaque passage (environ 2 min) pendant la première demi-heure
+RAFALE_SUITE_S = 10 * 60     # puis toutes les 10 min jusqu'au retour
+PAUSE_FICHIER = os.environ.get("VEILLEUR_PAUSE", "")   # contient l'heure (epoch) de reprise des rappels
+SECOURS = os.environ.get("VEILLEUR_SECOURS", "")       # commande qui envoie un WhatsApp sans K-Chat
 NOUVEL_ESSAI_S = 20          # une panne n'est retenue qu'après un second échec, 20 s plus tard
 KCHAT_SILENCE_MAX_S = 10 * 60
 UA = "kbir-veilleur/1.0 (+surveillance de disponibilite)"
@@ -84,6 +91,20 @@ def code_accepte(code, regle):
     if regle.startswith("<"):
         return code < int(regle[1:])
     return code == int(regle)
+
+
+def delai_rappel(depuis, maintenant):
+    if not RAFALE:
+        return RAPPEL_S
+    return 60 if maintenant - depuis < RAFALE_DEBUT_S else RAFALE_SUITE_S - 60
+
+
+def en_pause(maintenant):
+    try:
+        with open(PAUSE_FICHIER, encoding="utf-8") as f:
+            return maintenant < float(f.read().strip())
+    except (OSError, ValueError):
+        return False
 
 
 def heure(ts):
@@ -155,7 +176,8 @@ def verifier_kchat(kc):
         silence = s.get("silence_s")
         if silence is not None and silence > KCHAT_SILENCE_MAX_S:
             pannes[f"kchat:{qui}"] = (f"K-Chat ({qui})", f"worker muet depuis {duree(silence)} (VM kchat-worker)")
-        elif s.get("statut") != "connected":
+        # Une reconnexion de moins de 3 min (redéploiement, coupure brève) n'est pas une panne.
+        elif s.get("statut") != "connected" and (silence is None or silence > 180):
             pannes[f"kchat:{qui}"] = (f"K-Chat ({qui})", f"WhatsApp {s.get('statut')}")
     return pannes
 
@@ -210,6 +232,17 @@ def whatsapp(cfg, texte):
     return code == 200 and "ok" in rep
 
 
+def whatsapp_secours(texte):
+    """Par la ligne de secours de K-BOT : marche même si Supabase ou K-Chat sont en panne."""
+    if not SECOURS:
+        return False
+    try:
+        return subprocess.run([SECOURS, "envoyer"], input=texte.encode(), stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=110).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def conseil(pannes_ids):
     if any(i.startswith("billing:") for i in pannes_ids):
         return ("👉 Cause probable : un compte de facturation Google est fermé. "
@@ -229,7 +262,9 @@ def envoyer(cfg, titre, lignes, priorite, tags, ids_pour_conseil=()):
     texte_conseil, lien = conseil(ids_pour_conseil)
     corps = "\n".join(lignes) + (f"\n\n{texte_conseil}" if texte_conseil else "")
     ok_ntfy = ntfy(titre, corps, priorite, tags, lien)
-    ok_wa = whatsapp(cfg, f"*{titre}*\n\n{corps}")
+    message = f"*{titre}*\n\n{corps}"
+    # Rafale : jamais par K-Chat, les rappels s'empileraient dans sa file et partiraient tous au retour.
+    ok_wa = whatsapp_secours(message) or (not RAFALE and whatsapp(cfg, message))
     return ok_ntfy, ok_wa
 
 
@@ -291,7 +326,9 @@ def main():
     nouvelles = {k: v for k, v in pannes.items() if k not in connues}
     retablies = {k: v for k, v in connues.items() if k not in pannes}
     a_rappeler = {k: v for k, v in connues.items()
-                  if k in pannes and maintenant - v.get("rappel", v["depuis"]) >= RAPPEL_S}
+                  if k in pannes and maintenant - v.get("rappel", v["depuis"]) >= delai_rappel(v["depuis"], maintenant)}
+    if en_pause(maintenant):
+        a_rappeler = {}
 
     if nouvelles:
         lignes = [f"🔴 {nom} : {pb}" for nom, pb in nouvelles.values()]
@@ -306,7 +343,7 @@ def main():
     if a_rappeler and not nouvelles:
         lignes = [f"🔴 {v['nom']} : {pannes[k][1]} (depuis {heure(v['depuis'])}, {duree(maintenant - v['depuis'])})"
                   for k, v in a_rappeler.items()]
-        envoyer(cfg, f"⏰ Toujours en panne : {len(a_rappeler)} service(s)", lignes, 4,
+        envoyer(cfg, f"⏰ Toujours en panne : {len(a_rappeler)} service(s)", lignes, 5 if RAFALE else 4,
                 ("warning",), a_rappeler.keys())
     for k in a_rappeler:
         connues[k]["rappel"] = maintenant

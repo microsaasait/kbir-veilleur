@@ -28,6 +28,13 @@ les 10 min. GitHub reste le filet hors de Google et le seul à lire la facturati
 être signalée deux fois. Installer ou mettre à jour (après tout changement de `config.json`) :
 `./vm/installer.sh`
 
+## Rafale et ligne de secours K-BOT
+
+Bases et K-Chat en panne : un message toutes les 2 min environ pendant 30 min, puis toutes les 10 min.
+Il part sur ntfy et par la ligne de secours (`vm/secours.mjs`), un second appareil lié au numéro K-BOT qui
+n'utilise ni Supabase ni le worker K-Chat. Jumeler : `sudo /opt/kbir-veilleur/secours.sh jumeler` sur la VM.
+Taire les rappels une heure : `date -d '+1 hour' +%s | sudo tee /var/lib/kbir-veilleur/pause`.
+
 ## Secrets
 
 | Secret | Contenu |

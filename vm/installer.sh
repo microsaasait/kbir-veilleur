@@ -18,15 +18,20 @@ for nom, cles in (("bases", ("supabase", "kchat")), ("sites", ("http",))):
     with open(f"{tmp}/{nom}.env", "w") as f:
         f.write(f"VEILLEUR_CONFIG='{json.dumps(conf, ensure_ascii=True).replace(chr(39), chr(92)+'u0027')}'\n")
         f.write(f"NTFY_TOPIC={lire('ntfy_topic')}\nKCHAT_SECRET={lire('kchat_secret')}\n")
+        f.write("VEILLEUR_SECOURS=/opt/kbir-veilleur/secours.sh\n")
+        if nom == "bases":
+            f.write("VEILLEUR_RAFALE=1\nVEILLEUR_PAUSE=/var/lib/kbir-veilleur/pause\n")
         f.write(f"VEILLEUR_ETAT=/var/lib/kbir-veilleur/{nom}.json\n")
 PY
-cp veilleur.py vm/veilleur@.service vm/veilleur-bases.timer vm/veilleur-sites.timer "$TMP/"
-tar czf "$TMP/v.tgz" -C "$TMP" bases.env sites.env veilleur.py veilleur@.service veilleur-bases.timer veilleur-sites.timer
+cp "$SRC/secours.env" veilleur.py vm/secours.mjs vm/secours.sh vm/secours-verif.service vm/secours-verif.timer vm/veilleur@.service vm/veilleur-bases.timer vm/veilleur-sites.timer "$TMP/"
+tar czf "$TMP/v.tgz" -C "$TMP" bases.env sites.env secours.env secours.mjs secours.sh secours-verif.service secours-verif.timer veilleur.py veilleur@.service veilleur-bases.timer veilleur-sites.timer
 gcloud compute ssh "${CIBLE[@]}" --command 'set -e; umask 077; D=$(mktemp -d); tar xzf - -C "$D"
   sudo install -d -m 755 /opt/kbir-veilleur; sudo install -d -m 700 /var/lib/kbir-veilleur
-  sudo install -m 600 "$D/bases.env" "$D/sites.env" /opt/kbir-veilleur/
-  sudo install -m 644 "$D/veilleur.py" /opt/kbir-veilleur/
-  sudo install -m 644 "$D"/veilleur@.service "$D"/*.timer /etc/systemd/system/
+  sudo install -m 600 "$D/bases.env" "$D/sites.env" "$D/secours.env" /opt/kbir-veilleur/
+  sudo install -m 644 "$D/veilleur.py" "$D/secours.mjs" /opt/kbir-veilleur/
+  sudo install -m 755 "$D/secours.sh" /opt/kbir-veilleur/
+  sudo install -d -m 700 -o 1000 -g 1000 /opt/kbir-veilleur/auth
+  sudo install -m 644 "$D"/*.service "$D"/*.timer /etc/systemd/system/
   rm -rf "$D"; sudo systemctl daemon-reload
-  sudo systemctl enable --now veilleur-bases.timer veilleur-sites.timer
+  sudo systemctl enable --now veilleur-bases.timer veilleur-sites.timer secours-verif.timer
   systemctl list-timers "veilleur*" --no-pager' < "$TMP/v.tgz"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Ligne de secours K-BOT : garder l'appareil lié
+[Service]
+Type=oneshot
+ExecStart=/opt/kbir-veilleur/secours.sh verifier
+TimeoutStartSec=120

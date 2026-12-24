@@ -1,0 +1,7 @@
+[Unit]
+Description=Ligne de secours K-BOT : une connexion par jour
+[Timer]
+OnCalendar=*-*-* 11:00:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target
